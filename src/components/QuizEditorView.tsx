@@ -5,7 +5,7 @@ import {
   Save, Plus, Trash2, Copy, ListPlus, Clock, Settings,
   CheckCircle2, AlertCircle, HelpCircle, ArrowRight, ExternalLink,
   Lock, Unlock, ShieldAlert, Link as LinkIcon, MessageSquare, Layers,
-  FileText, Check, ChevronDown
+  FileText, Check, ChevronDown, Users, UserPlus, Mail, ShieldCheck
 } from 'lucide-react';
 
 interface QuizEditorViewProps {
@@ -53,6 +53,12 @@ export const QuizEditorView: React.FC<QuizEditorViewProps> = ({
   const [customButtons, setCustomButtons] = useState<CustomButton[]>(
     quizToEdit?.settings?.customButtons || []
   );
+
+  // Co-Admins State
+  const [coAdmins, setCoAdmins] = useState<string[]>(quizToEdit?.coAdmins || []);
+  const [newAdminInput, setNewAdminInput] = useState('');
+  const [adminAddError, setAdminAddError] = useState('');
+
 
   // Questions State
   const [questions, setQuestions] = useState<Question[]>(
@@ -217,6 +223,7 @@ export const QuizEditorView: React.FC<QuizEditorViewProps> = ({
       description: description.trim(),
       category: category.trim() || (lang === 'en' ? 'General' : 'گشتی'),
       isClosed,
+      coAdmins,
       questions,
       totalPoints: totalCalculatedPoints,
       settings: {
@@ -795,6 +802,96 @@ export const QuizEditorView: React.FC<QuizEditorViewProps> = ({
               />
             </div>
 
+          </div>
+
+          {/* Co-Admins Management Card */}
+          <div className={`border rounded-3xl p-6 space-y-4 shadow-xl ${
+            isDark ? 'bg-stone-900 border-stone-800' : 'bg-white border-stone-200'
+          }`}>
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className={`font-black text-base flex items-center gap-2 ${isDark ? 'text-white' : 'text-stone-950'}`}>
+                  <Users className="w-5 h-5 text-emerald-500" />
+                  <span>{lang === 'en' ? 'Quiz Co-Admins & Sharing' : 'ئەدمینە هاوبەشەکان و سەرپەرشتیاران'}</span>
+                </h3>
+                <p className={`text-xs ${isDark ? 'text-stone-400' : 'text-stone-500'}`}>
+                  {lang === 'en' ? 'Add other teachers/admins by Google email so this quiz appears on their dashboard' : 'بە ئیمەیڵ کەسانی تر بکە بە ئەدمین بۆ ئەوەی تاقیکردنەوەکە و ئەنجامەکانی بۆ ئەوانیش دەربکەوێت'}
+                </p>
+              </div>
+            </div>
+
+            {adminAddError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-xs font-bold">
+                {adminAddError}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <input
+                type="email"
+                value={newAdminInput}
+                onChange={(e) => {
+                  setNewAdminInput(e.target.value);
+                  if (adminAddError) setAdminAddError('');
+                }}
+                placeholder="teacher2@gmail.com"
+                className={`flex-1 px-4 py-2.5 rounded-2xl border text-xs font-mono outline-none dir-ltr ${
+                  isDark ? 'bg-stone-950 border-stone-800 text-stone-200' : 'bg-stone-50 border-stone-300 text-stone-900'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = newAdminInput.trim().toLowerCase();
+                  if (!clean || !clean.includes('@')) {
+                    setAdminAddError(lang === 'en' ? 'Enter a valid email' : 'تکایە ئیمەیڵێکی دروست بنووسە');
+                    return;
+                  }
+                  if (coAdmins.some(a => a.toLowerCase() === clean)) {
+                    setAdminAddError(lang === 'en' ? 'Already added' : 'ئەم ئیمەیڵە پێشتر زیاد کراوە');
+                    return;
+                  }
+                  setCoAdmins(prev => [...prev, clean]);
+                  setNewAdminInput('');
+                  setAdminAddError('');
+                }}
+                className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>{lang === 'en' ? 'Add Admin' : 'زیادکردن وەک ئەدمین'}</span>
+              </button>
+            </div>
+
+            <div className="space-y-2 pt-2">
+              {coAdmins.length === 0 ? (
+                <div className={`p-3.5 rounded-2xl border border-dashed text-center text-xs ${
+                  isDark ? 'border-stone-800 text-stone-500' : 'border-stone-200 text-stone-400'
+                }`}>
+                  {lang === 'en' ? 'No co-admins yet. Add by email above.' : 'هیچ ئەدمینێکی هاوبەش زیاد نەکراوە.'}
+                </div>
+              ) : (
+                coAdmins.map(adminEmail => (
+                  <div 
+                    key={adminEmail}
+                    className={`p-3 rounded-2xl border flex items-center justify-between ${
+                      isDark ? 'bg-stone-950 border-stone-800' : 'bg-stone-50 border-stone-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-mono text-xs font-bold text-emerald-500">
+                      <Mail className="w-4 h-4" />
+                      <span>{adminEmail}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCoAdmins(prev => prev.filter(a => a !== adminEmail))}
+                      className="p-1.5 text-stone-400 hover:text-rose-500 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
 
         </div>

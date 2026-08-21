@@ -11,7 +11,7 @@ import { ShareQuizModal } from './components/ShareQuizModal';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
 import { LoginScreen } from './components/LoginScreen';
-import { LogOut } from 'lucide-react';
+import { LogOut, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 
 export const App: React.FC = () => {
   // App State
@@ -37,7 +37,7 @@ export const App: React.FC = () => {
     return INITIAL_SUBMISSIONS;
   });
 
-  // Start with null if not logged in so Google Sign-in gateway appears first
+  // Start with null if not logged in so Google Sign-in gateway appears for teachers
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('kurd_user');
     if (saved) {
@@ -60,16 +60,34 @@ export const App: React.FC = () => {
   const [selectedQuizForResults, setSelectedQuizForResults] = useState<string | null>(null);
   const [quizToEdit, setQuizToEdit] = useState<Quiz | null>(null);
 
+  // Direct Student Exam URL Parameter Detection (e.g. ?exam=quiz_123 or ?quiz=quiz_123 or ?id=quiz_123)
+  const studentExamIdFromUrl = React.useMemo(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        return params.get('exam') || params.get('quiz') || params.get('id');
+      }
+    } catch (e) {}
+    return null;
+  }, []);
+
+  const [studentExamQuiz, setStudentExamQuiz] = useState<Quiz | null>(null);
+  const [studentExamLoading, setStudentExamLoading] = useState<boolean>(() => !!studentExamIdFromUrl);
+  const [studentExamError, setStudentExamError] = useState<string | null>(null);
+  const [isStudentSessionEnded, setIsStudentSessionEnded] = useState<boolean>(false);
+
   // User email & ID for data isolation per account
   const userEmail = currentUser?.email?.toLowerCase().trim() || '';
   const userId = currentUser?.id || '';
 
-  // Filter quizzes and submissions strictly for the current logged-in user
+  // Filter quizzes and submissions strictly for the current logged-in teacher (Owner or Co-Admin)
   const myQuizzes = React.useMemo(() => {
     if (!userEmail && !userId) return [];
     return quizzes.filter(q => {
       const qEmail = q.creatorEmail ? q.creatorEmail.toLowerCase().trim() : '';
-      return (userEmail && qEmail === userEmail) || (userId && q.creatorId === userId);
+      const isOwner = (userEmail && qEmail === userEmail) || (userId && q.creatorId === userId);
+      const isCoAdmin = userEmail && Array.isArray(q.coAdmins) && q.coAdmins.some((a: string) => a && a.toLowerCase().trim() === userEmail);
+      return isOwner || isCoAdmin;
     });
   }, [quizzes, userEmail, userId]);
 
@@ -79,25 +97,10 @@ export const App: React.FC = () => {
     return submissions.filter(s => myQuizIds.has(s.quizId));
   }, [submissions, myQuizIds]);
 
-  // Synchronously initialize direct student exam quiz from URL params so students never see the teacher login screen
-  const [studentExamQuiz, setStudentExamQuiz] = useState<Quiz | null>(() => {
-    try {
-      if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        const examId = params.get('exam') || params.get('quiz') || params.get('id');
-        if (examId) {
-          const saved = localStorage.getItem('kurd_quizzes');
-          const allList: Quiz[] = saved ? JSON.parse(saved) : INITIAL_QUIZZES;
-          return allList.find(q => q.id === examId) || null;
-        }
-      }
-    } catch (e) {}
-    return null;
-  });
-
   // Modals
   const [isBulkPasteOpen, setIsBulkPasteOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [shareModalTab, setShareModalTab] = useState<'link' | 'admins'>('link');
   const [quizToShare, setQuizToShare] = useState<Quiz | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -139,17 +142,67 @@ export const App: React.FC = () => {
     }
   }, [currentUser]);
 
-  // Handle URL Query Params for direct student link (e.g. ?exam=quiz_1)
+  // Fetch Public Student Exam Quiz when opening a shareable link
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const examId = params.get('exam');
-    if (examId) {
-      const found = quizzes.find(q => q.id === examId);
-      if (found) {
-        setStudentExamQuiz(found);
+    if (!studentExamIdFromUrl) return;
+
+    let isMounted = true;
+    const fetchExam = async () => {
+      setStudentExamLoading(true);
+      setStudentExamError(null);
+
+      // Check local cache first
+      const localMatch = quizzes.find(q => q.id === studentExamIdFromUrl);
+      if (localMatch) {
+        if (isMounted) {
+          setStudentExamQuiz(localMatch);
+          setStudentExamLoading(false);
+        }
+        return;
       }
-    }
-  }, [quizzes]);
+
+      // Fetch from backend server API
+      try {
+        const res = await fetch(`/api/quiz/${encodeURIComponent(studentExamIdFromUrl)}`);
+        if (res.ok) {
+          const quizData = await res.json();
+          if (isMounted && quizData && quizData.id) {
+            setStudentExamQuiz(quizData);
+            setQuizzes(prev => prev.some(q => q.id === quizData.id) ? prev : [quizData, ...prev]);
+            setStudentExamLoading(false);
+            return;
+          }
+        }
+        if (isMounted) {
+          setStudentExamError(
+            lang === 'en' 
+              ? 'Exam not found or has been deleted.' 
+              : lang === 'ar' 
+              ? 'لم يتم العثور على هذا الاختبار أو تم حذفه.' 
+              : 'ئەم تاقیکردنەوەیە نەدۆزرایەوە یان بەستەرەکە نادروستە.'
+          );
+          setStudentExamLoading(false);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setStudentExamError(
+            lang === 'en' 
+              ? 'Unable to load exam. Please check your connection.' 
+              : lang === 'ar' 
+              ? 'تعذر تحميل الاختبار. يرجى التحقق من اتصال الإنترنت.' 
+              : 'نەتوانرا تاقیکردنەوەکە باربکرێت. تکایە هێڵی ئینتەرنێتەکەت بپشکنە.'
+          );
+          setStudentExamLoading(false);
+        }
+      }
+    };
+
+    fetchExam();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [studentExamIdFromUrl, quizzes, lang]);
 
   // Sync to Backend Express server
   useEffect(() => {
@@ -194,6 +247,29 @@ export const App: React.FC = () => {
   // Clear All Submissions of a Quiz
   const handleClearSubmissions = (quizId: string) => {
     setSubmissions(prev => prev.filter(s => s.quizId !== quizId));
+  };
+
+  // Update Quiz Co-Admins
+  const handleUpdateQuizCoAdmins = async (quizId: string, coAdmins: string[]) => {
+    const cleanAdmins = Array.from(new Set(coAdmins.map(a => String(a).trim().toLowerCase()).filter(Boolean)));
+    setQuizzes(prev => prev.map(q => {
+      if (q.id === quizId) {
+        return { ...q, coAdmins: cleanAdmins, updatedAt: new Date().toISOString() };
+      }
+      return q;
+    }));
+    
+    if (quizToShare && quizToShare.id === quizId) {
+      setQuizToShare(prev => prev ? { ...prev, coAdmins: cleanAdmins } : null);
+    }
+
+    try {
+      await fetch(`/api/quiz/${encodeURIComponent(quizId)}/coadmins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ coAdmins: cleanAdmins })
+      });
+    } catch (e) {}
   };
 
   // Import Questions from Bulk Paste modal and combine into 1 Quiz
@@ -285,6 +361,8 @@ export const App: React.FC = () => {
         id: 'quiz_' + Date.now(),
         creatorId: ownerId,
         creatorEmail: ownerEmail,
+        creatorName: currentUser?.displayName || currentUser?.name || 'مامۆستا',
+        coAdmins: quizData.coAdmins || [],
         title: quizData.title || (lang === 'en' ? 'Untitled Quiz' : 'تاقیکردنەوەی نوێ'),
         description: quizData.description || '',
         category: quizData.category || (lang === 'en' ? 'General' : 'زانیاری گشتی'),
@@ -320,20 +398,100 @@ export const App: React.FC = () => {
     localStorage.removeItem('kurd_user');
   };
 
-  // If user is not logged in, show Google Sign-in Login Screen first
-  if (!currentUser && !studentExamQuiz) {
+  // 1. Direct Student Session Finished Screen (No redirection to login or creator site)
+  if (isStudentSessionEnded) {
     return (
-      <LoginScreen
-        onLoginSuccess={(user) => setCurrentUser(user)}
-        lang={lang}
-        setLang={setLang}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
+      <div className={`min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 selection:bg-emerald-500 transition-colors duration-200 ${
+        isDark ? 'bg-stone-950 text-stone-100' : 'bg-stone-50 text-stone-900'
+      }`} dir={isRtl ? 'rtl' : 'ltr'}>
+        <div className={`max-w-md w-full p-8 rounded-3xl border shadow-xl text-center space-y-6 animate-fadeIn ${
+          isDark ? 'bg-stone-900 border-stone-800' : 'bg-white border-stone-200'
+        }`}>
+          <div className="w-20 h-20 rounded-3xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 flex items-center justify-center mx-auto shadow-md">
+            <CheckCircle2 className="w-10 h-10" />
+          </div>
+
+          <div className="space-y-2">
+            <h1 className={`text-2xl font-black ${isDark ? 'text-white' : 'text-stone-950'}`}>
+              {lang === 'en' ? 'Exam Completed' : lang === 'ar' ? 'تم إنهاء الاختبار بنجاح' : 'تاقیکردنەوەکەت بە سەرکەوتوویی تەواو بوو'}
+            </h1>
+            <p className={`text-xs sm:text-sm leading-relaxed ${isDark ? 'text-stone-400' : 'text-stone-600'}`}>
+              {lang === 'en' 
+                ? 'Thank you for your participation. Your answers have been submitted. You may now safely close this window.'
+                : lang === 'ar' 
+                ? 'شكراً لمشاركتك في الاختبار. تم إرسال وحفظ إجاباتك بنجاح. يمكنك الآن إغلاق هذه الصفحة بأمان.'
+                : 'دەستخۆش! وەڵامەکانت بە سەرکەوتوویی بۆ مامۆستا نێردران و تۆمار کران. پەڕەی تاقیکردنەوە داخرا و دەتوانیت ئەم وێبگەڕە دابخەیت.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              try { window.close(); } catch(e) {}
+            }}
+            className="w-full py-3.5 px-6 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer border border-stone-800 active:scale-98"
+          >
+            <LogOut className="w-4 h-4 text-rose-400" />
+            <span>{lang === 'en' ? 'Close Window' : lang === 'ar' ? 'إغلاق الصفحة' : 'داخستنی پەڕە'}</span>
+          </button>
+        </div>
+
+        <div className="mt-8 text-center text-xs text-stone-500 font-semibold">
+          {lang === 'en' ? 'Developer: أیــام الکردي' : lang === 'ar' ? 'المطور: أیــام الکردي' : 'گەشەپێدەر: أیــام الکردي'}
+        </div>
+      </div>
     );
   }
 
-  // Student Direct Exam Mode View
+  // 2. Direct Student Loading Screen
+  if (studentExamLoading && studentExamIdFromUrl) {
+    return (
+      <div className={`min-h-screen flex flex-col items-center justify-center p-6 text-center transition-colors ${
+        isDark ? 'bg-stone-950 text-stone-100' : 'bg-stone-50 text-stone-900'
+      }`} dir={isRtl ? 'rtl' : 'ltr'}>
+        <div className="w-14 h-14 rounded-3xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-500 mb-4 animate-pulse">
+          <Loader2 className="w-7 h-7 animate-spin" />
+        </div>
+        <p className="text-sm font-black">
+          {lang === 'en' ? 'Loading Exam...' : lang === 'ar' ? 'جاري تحميل الاختبار...' : 'خەریکی ئامادەکردنی پەڕەی تاقیکردنەوەیە...'}
+        </p>
+      </div>
+    );
+  }
+
+  // 3. Direct Student Exam Error Screen
+  if (studentExamError && studentExamIdFromUrl && !studentExamQuiz) {
+    return (
+      <div className={`min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 transition-colors ${
+        isDark ? 'bg-stone-950 text-stone-100' : 'bg-stone-50 text-stone-900'
+      }`} dir={isRtl ? 'rtl' : 'ltr'}>
+        <div className={`max-w-md w-full p-8 rounded-3xl border shadow-xl text-center space-y-6 animate-fadeIn ${
+          isDark ? 'bg-stone-900 border-stone-800' : 'bg-white border-stone-200'
+        }`}>
+          <div className="w-16 h-16 rounded-3xl bg-rose-500/10 border border-rose-500/30 text-rose-500 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-8 h-8" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-lg font-black">{studentExamError}</h2>
+            <p className="text-xs text-stone-500">
+              {lang === 'en' ? 'Please verify the link with your teacher.' : 'تکایە دڵنیابەرەوە لە ڕاستیی بەستەرەکە لە مامۆستاکەت.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              try { window.close(); } catch(e) {}
+            }}
+            className="w-full py-3 px-6 rounded-2xl bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs transition-all cursor-pointer"
+          >
+            {lang === 'en' ? 'Close Window' : 'داخستنی پەڕە'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 4. Student Direct Exam Mode View
   if (studentExamQuiz) {
     return (
       <div className={`min-h-screen p-4 sm:p-6 selection:bg-emerald-500 transition-colors duration-200 ${
@@ -371,12 +529,10 @@ export const App: React.FC = () => {
 
             <button
               onClick={() => {
+                if (studentExamIdFromUrl || !currentUser) {
+                  setIsStudentSessionEnded(true);
+                }
                 setStudentExamQuiz(null);
-                const url = new URL(window.location.href);
-                url.searchParams.delete('exam');
-                url.searchParams.delete('quiz');
-                url.searchParams.delete('id');
-                window.history.pushState({}, '', url);
                 try { window.close(); } catch(e) {}
               }}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
@@ -395,17 +551,34 @@ export const App: React.FC = () => {
           theme={theme}
           onSubmissionCreated={(newSub) => {
             setSubmissions(prev => [newSub, ...prev.filter(s => s.id !== newSub.id)]);
+            // Sync to backend server
+            fetch('/api/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ submissions: [newSub] })
+            }).catch(() => {});
           }}
           onExit={() => {
+            if (studentExamIdFromUrl || !currentUser) {
+              setIsStudentSessionEnded(true);
+            }
             setStudentExamQuiz(null);
-            const url = new URL(window.location.href);
-            url.searchParams.delete('exam');
-            url.searchParams.delete('quiz');
-            url.searchParams.delete('id');
-            window.history.pushState({}, '', url);
           }}
         />
       </div>
+    );
+  }
+
+  // 5. If not logged in as teacher and no student exam, show Google Sign-in Login Screen
+  if (!currentUser) {
+    return (
+      <LoginScreen
+        onLoginSuccess={(user) => setCurrentUser(user)}
+        lang={lang}
+        setLang={setLang}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
     );
   }
 
@@ -452,8 +625,9 @@ export const App: React.FC = () => {
             }}
             onDeleteQuiz={handleDeleteQuiz}
             onToggleQuizStatus={handleToggleQuizStatus}
-            onShareQuiz={(q) => {
+            onShareQuiz={(q, tab = 'link') => {
               setQuizToShare(q);
+              setShareModalTab(tab);
               setIsShareModalOpen(true);
             }}
             onViewResults={(q) => {
@@ -527,6 +701,9 @@ export const App: React.FC = () => {
         onClose={() => setIsShareModalOpen(false)}
         onLaunchStudentExam={(q) => setStudentExamQuiz(q)}
         onToggleStatus={handleToggleQuizStatus}
+        onUpdateCoAdmins={handleUpdateQuizCoAdmins}
+        currentUser={currentUser}
+        initialTab={shareModalTab}
         lang={lang}
         theme={theme}
       />

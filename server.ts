@@ -116,16 +116,18 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ success: true, user });
 });
 
-// 3. Get All Quizzes (Filtered by creator email/id if provided)
+// 3. Get All Quizzes (Filtered by creator email/id or co-admin email if provided)
 app.get('/api/quizzes', (req, res) => {
   const email = ((req.query.email as string) || (req.headers['x-user-email'] as string) || '').toLowerCase().trim();
   const userId = ((req.query.userId as string) || (req.headers['x-user-id'] as string) || '').trim();
 
   if (email || userId) {
-    const userQuizzes = quizzes.filter(q => 
-      (email && q.creatorEmail && q.creatorEmail.toLowerCase().trim() === email) ||
-      (userId && q.creatorId && q.creatorId === userId)
-    );
+    const userQuizzes = quizzes.filter(q => {
+      const isOwner = (email && q.creatorEmail && q.creatorEmail.toLowerCase().trim() === email) ||
+                      (userId && q.creatorId && q.creatorId === userId);
+      const isCoAdmin = email && Array.isArray(q.coAdmins) && q.coAdmins.some((a: string) => a && a.toLowerCase().trim() === email);
+      return isOwner || isCoAdmin;
+    });
     return res.json(userQuizzes);
   }
 
@@ -200,7 +202,7 @@ app.get('/api/quiz/public/:id', (req, res) => {
 
 // 6. Create New Quiz
 app.post('/api/quizzes', (req, res) => {
-  const { title, description, category, questions: rawQuestions, settings, creatorEmail, creatorId } = req.body;
+  const { title, description, category, questions: rawQuestions, settings, creatorEmail, creatorId, creatorName, coAdmins } = req.body;
 
   if (!title || !rawQuestions || !Array.isArray(rawQuestions)) {
     return res.status(400).json({ error: 'ناونیشان و پرسیارەکان پێویستن' });
@@ -218,10 +220,16 @@ app.post('/api/quizzes', (req, res) => {
 
   const totalPoints = processedQuestions.reduce((sum, q) => sum + (q.points || 1), 0);
 
+  const cleanCoAdmins = Array.isArray(coAdmins) 
+    ? Array.from(new Set(coAdmins.map((a: string) => String(a).trim().toLowerCase()).filter(Boolean)))
+    : [];
+
   const newQuiz: Quiz = {
     id: 'quiz_' + Date.now(),
     creatorId: creatorId || 'usr_teacher_1',
-    creatorEmail: creatorEmail || 'teacher@kurdquiz.com',
+    creatorEmail: (creatorEmail || 'teacher@kurdquiz.com').toLowerCase().trim(),
+    creatorName: creatorName?.trim(),
+    coAdmins: cleanCoAdmins,
     title: title.trim(),
     description: description?.trim() || '',
     category: category?.trim() || 'گشتی',
@@ -256,7 +264,7 @@ app.put('/api/quiz/:id', (req, res) => {
   const index = quizzes.findIndex(q => q.id === id);
   if (index === -1) return res.status(404).json({ error: 'کویزەکە نەدۆزرایەوە' });
 
-  const { title, description, category, isClosed, questions: rawQuestions, settings } = req.body;
+  const { title, description, category, isClosed, questions: rawQuestions, settings, coAdmins, creatorName } = req.body;
 
   const current = quizzes[index];
   let processedQuestions = current.questions;
@@ -275,12 +283,18 @@ app.put('/api/quiz/:id', (req, res) => {
 
   const totalPoints = processedQuestions.reduce((sum, q) => sum + (q.points || 1), 0);
 
+  const cleanCoAdmins = coAdmins !== undefined && Array.isArray(coAdmins)
+    ? Array.from(new Set(coAdmins.map((a: string) => String(a).trim().toLowerCase()).filter(Boolean)))
+    : current.coAdmins || [];
+
   quizzes[index] = {
     ...current,
     title: title !== undefined ? title : current.title,
     description: description !== undefined ? description : current.description,
     category: category !== undefined ? category : current.category,
     isClosed: isClosed !== undefined ? isClosed : current.isClosed,
+    creatorName: creatorName !== undefined ? creatorName : current.creatorName,
+    coAdmins: cleanCoAdmins,
     questions: processedQuestions,
     totalPoints,
     settings: {
@@ -291,6 +305,38 @@ app.put('/api/quiz/:id', (req, res) => {
   };
 
   res.json({ success: true, quiz: quizzes[index] });
+});
+
+// 7.1 Manage Quiz Co-Admins (Add/Remove Admin by Email)
+app.post('/api/quiz/:id/coadmins', (req, res) => {
+  const { id } = req.params;
+  const index = quizzes.findIndex(q => q.id === id);
+  if (index === -1) return res.status(404).json({ error: 'کویزەکە نەدۆزرایەوە' });
+
+  const { email, action, coAdmins } = req.body;
+  const current = quizzes[index];
+  let currentList = current.coAdmins || [];
+
+  if (Array.isArray(coAdmins)) {
+    currentList = Array.from(new Set(coAdmins.map((a: string) => String(a).trim().toLowerCase()).filter(Boolean)));
+  } else if (email) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (action === 'remove') {
+      currentList = currentList.filter(a => a.toLowerCase() !== cleanEmail);
+    } else {
+      if (!currentList.some(a => a.toLowerCase() === cleanEmail)) {
+        currentList.push(cleanEmail);
+      }
+    }
+  }
+
+  quizzes[index] = {
+    ...current,
+    coAdmins: currentList,
+    updatedAt: new Date().toISOString()
+  };
+
+  res.json({ success: true, coAdmins: quizzes[index].coAdmins, quiz: quizzes[index] });
 });
 
 // 8. Toggle Quiz Status (Open/Close Link)

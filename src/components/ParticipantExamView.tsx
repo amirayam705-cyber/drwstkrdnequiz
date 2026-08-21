@@ -337,7 +337,7 @@ export const ParticipantExamView: React.FC<ParticipantExamViewProps> = ({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder={lang === 'ku' ? 'نموونە: هۆگر کامەران ئەحمەد' : lang === 'ar' ? 'مثال: أحمد محمد علي' : 'e.g. Sarah Connor'}
+                  placeholder={lang === 'ku' ? 'نموونە: محمد عبدالله عبدالرحمن' : lang === 'ar' ? 'مثال: محمد عبدالله عبدالرحمن' : 'e.g. Muhammad Abdullah'}
                   className={`w-full ${isRtl ? 'pl-10 pr-4' : 'pr-10 pl-4'} py-3.5 rounded-2xl border text-sm font-bold outline-none transition-all ${
                     isDark 
                       ? 'bg-stone-950 border-stone-800 focus:border-emerald-500 text-white' 

@@ -59,6 +59,8 @@ export interface Quiz {
   id: string;
   creatorId: string;
   creatorEmail: string;
+  creatorName?: string;
+  coAdmins?: string[]; // List of co-admin/collaborator emails who can view/manage this quiz & results
   title: string;
   description: string;
   category: string;

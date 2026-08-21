@@ -31,21 +31,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
-  const [googleEmailInput, setGoogleEmailInput] = useState('islamakam990@gmail.com');
-  const [googleNameInput, setGoogleNameInput] = useState('ئیسلام (سەرپەرشتیار)');
+  const [googleEmailInput, setGoogleEmailInput] = useState('');
+  const [googleNameInput, setGoogleNameInput] = useState('');
+  const [googleError, setGoogleError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Google Direct Instant Sign-in
+  // Google Direct Sign-in with user's own email & name
   const handlePerformGoogleLogin = (targetEmail?: string, targetName?: string) => {
+    const chosenEmail = (targetEmail || googleEmailInput).trim();
+    const chosenName = (targetName || googleNameInput).trim();
+
+    if (!chosenEmail) {
+      setGoogleError(lang === 'ku' ? 'تکایە ئیمەیڵی گووگڵەکەت بنووسە' : lang === 'ar' ? 'يرجى إدخال البريد الإلكتروني' : 'Please enter your Google email');
+      return;
+    }
+
+    setGoogleError(null);
     setIsLoading(true);
-    const chosenEmail = targetEmail || googleEmailInput.trim() || 'user@gmail.com';
-    const chosenName = targetName || googleNameInput.trim() || (chosenEmail.split('@')[0]);
 
     setTimeout(() => {
       const user: User = {
         id: 'usr_g_' + Date.now(),
         email: chosenEmail.toLowerCase(),
-        name: chosenName,
+        name: chosenName || chosenEmail.split('@')[0],
         role: 'teacher',
         createdAt: new Date().toISOString()
       };
@@ -393,16 +401,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
 
             <div className="space-y-3">
+              {googleError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-xs font-bold text-center animate-shake">
+                  {googleError}
+                </div>
+              )}
+
               <div className={`space-y-1.5 ${isRtl ? 'text-right' : 'text-left'}`}>
                 <label className={`text-xs font-bold ${isDark ? 'text-stone-300' : 'text-stone-700'}`}>
-                  {lang === 'en' ? 'Google Email (Gmail):' : 'ئیمەیڵی گووگڵ (Gmail):'}
+                  {lang === 'en' ? 'Google Email (Gmail):' : 'ئیمەیڵی تایبەتی گووگڵ (Gmail):'}
                 </label>
                 <div className="relative">
                   <input
                     type="email"
                     value={googleEmailInput}
-                    onChange={(e) => setGoogleEmailInput(e.target.value)}
-                    placeholder="example@gmail.com"
+                    onChange={(e) => {
+                      setGoogleEmailInput(e.target.value);
+                      if (googleError) setGoogleError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handlePerformGoogleLogin();
+                    }}
+                    placeholder="your-email@gmail.com"
+                    autoFocus
                     className={`w-full px-4 py-3 rounded-2xl border text-xs outline-none dir-ltr font-mono text-left transition-all ${
                       isDark ? 'bg-stone-950 border-stone-800 text-white focus:border-emerald-500' : 'bg-stone-50 border-stone-300 text-stone-900 focus:border-emerald-600'
                     }`}
@@ -413,14 +434,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               <div className={`space-y-1.5 ${isRtl ? 'text-right' : 'text-left'}`}>
                 <label className={`text-xs font-bold ${isDark ? 'text-stone-300' : 'text-stone-700'}`}>
-                  {lang === 'ku' ? 'ناوی بەکارهێنەر:' : lang === 'ar' ? 'اسم المستخدم:' : 'Display Name:'}
+                  {lang === 'ku' ? 'ناوی بەکارهێنەر / سەرپەرشتیار:' : lang === 'ar' ? 'اسم المستخدم / المعلم:' : 'Display Name:'}
                 </label>
                 <div className="relative">
                   <input
                     type="text"
                     value={googleNameInput}
                     onChange={(e) => setGoogleNameInput(e.target.value)}
-                    placeholder={lang === 'ku' ? 'ناوی بەڕێزتان بنووسە' : lang === 'ar' ? 'أدخل اسمك' : 'Enter display name'}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handlePerformGoogleLogin();
+                    }}
+                    placeholder={lang === 'ku' ? 'ناوی بەڕێزتان بنووسە' : lang === 'ar' ? 'أدخل اسمك' : 'Enter your display name'}
                     className={`w-full px-4 py-3 rounded-2xl border text-xs outline-none transition-all ${
                       isDark ? 'bg-stone-950 border-stone-800 text-white focus:border-emerald-500' : 'bg-stone-50 border-stone-300 text-stone-900 focus:border-emerald-600'
                     }`}
@@ -440,7 +464,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               <button
                 type="button"
-                onClick={() => setShowGoogleModal(false)}
+                onClick={() => {
+                  setShowGoogleModal(false);
+                  setGoogleError(null);
+                }}
                 className={`w-full py-2.5 rounded-2xl text-xs font-bold cursor-pointer transition-all ${
                   isDark ? 'bg-stone-800 hover:bg-stone-700 text-stone-300' : 'bg-stone-200 hover:bg-stone-300 text-stone-700'
                 }`}
